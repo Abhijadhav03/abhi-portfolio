@@ -1,9 +1,81 @@
 "use client";
-import { useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { motion, AnimatePresence } from "framer-motion";
 import { Menu, X } from "lucide-react";
-import logo from "@/assets/images/logo.png";
+import {
+  FuzzyMascot,
+  MASCOT_GLASSES,
+  MASCOT_HATS,
+  MASCOT_SHADINGS,
+  MASCOT_SHAPES,
+  type MascotGlasses,
+  type MascotHat,
+  type MascotShading,
+  type MascotShape,
+  type MascotState,
+} from "@/components/ui/fuzzy-mascot";
+
+const ALLOWED_SHAPES = MASCOT_SHAPES.filter((s) => s !== "devsloka");
+const PRIMARY_SHAPES: readonly MascotShape[] = [
+  "star",
+  "circle",
+  "sun",
+  "hexagon",
+  "heart",
+  "cloud",
+  "flower",
+];
+const OTHER_SHAPES = ALLOWED_SHAPES.filter((s) => !PRIMARY_SHAPES.includes(s));
+const OTHER_SHADINGS = MASCOT_SHADINGS.filter((s) => s !== "fabric");
+const OTHER_HATS = MASCOT_HATS.filter((h) => h !== "none");
+const OTHER_GLASSES = MASCOT_GLASSES.filter((g) => g !== "none");
+
+const WORKING_DURATION_MS = 2500;
+const SLEEP_TIMEOUT_MS = 20000;
+
+function pickWeighted<T>(primary: T, others: readonly T[], primaryWeight = 0.9): T {
+  if (Math.random() < primaryWeight || others.length === 0) {
+    return primary;
+  }
+  return others[Math.floor(Math.random() * others.length)];
+}
+
+function randomFrom<T>(items: readonly T[]): T {
+  return items[Math.floor(Math.random() * items.length)];
+}
+
+type MascotAppearance = {
+  shape: MascotShape;
+  shading: MascotShading;
+  hat: MascotHat;
+  glasses: MascotGlasses;
+  furLength: number;
+};
+
+function generateMascotAppearance(): MascotAppearance {
+  const shape =
+    Math.random() < 0.95 || OTHER_SHAPES.length === 0
+      ? randomFrom(PRIMARY_SHAPES)
+      : randomFrom(OTHER_SHAPES);
+
+  return {
+    shape,
+    shading: pickWeighted("fabric", OTHER_SHADINGS, 0.9),
+    hat: pickWeighted("none", OTHER_HATS, 0.9),
+    glasses: pickWeighted("none", OTHER_GLASSES, 0.9),
+    furLength: Math.floor(Math.random() * 11),
+  };
+}
+
+const DEFAULT_APPEARANCE: MascotAppearance = {
+  shape: "circle",
+  shading: "fabric",
+  hat: "none",
+  glasses: "none",
+  furLength: 5,
+};
 
 const mobileLinks = [
   { label: "Home", href: "/" },
@@ -14,6 +86,116 @@ const mobileLinks = [
 
 export const Header = () => {
   const [menuOpen, setMenuOpen] = useState(false);
+  const [mascotState, setMascotState] = useState<MascotState>("idle");
+  const [appearance, setAppearance] = useState<MascotAppearance>(DEFAULT_APPEARANCE);
+  const pathname = usePathname();
+
+  const mascotStateRef = useRef<MascotState>("idle");
+  const workingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const sleepTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const mascotClickCountRef = useRef(0);
+  const mascotClickTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    mascotStateRef.current = mascotState;
+  }, [mascotState]);
+
+  // Randomize mascot appearance on mount and route navigation (client-only to avoid hydration mismatch)
+  useEffect(() => {
+    setAppearance(generateMascotAppearance());
+  }, [pathname]);
+
+  const resetSleepTimer = useCallback(() => {
+    if (sleepTimerRef.current) clearTimeout(sleepTimerRef.current);
+    sleepTimerRef.current = setTimeout(() => {
+      if (workingTimerRef.current) clearTimeout(workingTimerRef.current);
+      setMascotState("sleeping");
+    }, SLEEP_TIMEOUT_MS);
+  }, []);
+
+  const triggerWorking = useCallback(() => {
+    setMascotState("working");
+    if (workingTimerRef.current) clearTimeout(workingTimerRef.current);
+    workingTimerRef.current = setTimeout(() => {
+      setMascotState("idle");
+    }, WORKING_DURATION_MS);
+    resetSleepTimer();
+  }, [resetSleepTimer]);
+
+  const wakeToIdle = useCallback(() => {
+    if (workingTimerRef.current) clearTimeout(workingTimerRef.current);
+    setMascotState("idle");
+    resetSleepTimer();
+  }, [resetSleepTimer]);
+
+  useEffect(() => {
+    resetSleepTimer();
+
+    let lastScrollTrigger = 0;
+    const handleWorkActivity = () => {
+      triggerWorking();
+    };
+
+    const handleScroll = () => {
+      const now = Date.now();
+      if (now - lastScrollTrigger > 400) {
+        lastScrollTrigger = now;
+        triggerWorking();
+      }
+    };
+
+    const handleMouseMove = () => {
+      // Do not wake a sleeping mascot on mouse move so the user can click it to wake it
+      if (mascotStateRef.current !== "sleeping") {
+        resetSleepTimer();
+      }
+    };
+
+    window.addEventListener("click", handleWorkActivity);
+    window.addEventListener("keydown", handleWorkActivity);
+    window.addEventListener("input", handleWorkActivity);
+    window.addEventListener("scroll", handleScroll, { passive: true });
+    window.addEventListener("mousemove", handleMouseMove, { passive: true });
+
+    return () => {
+      if (workingTimerRef.current) clearTimeout(workingTimerRef.current);
+      if (sleepTimerRef.current) clearTimeout(sleepTimerRef.current);
+      if (mascotClickTimerRef.current) clearTimeout(mascotClickTimerRef.current);
+      window.removeEventListener("click", handleWorkActivity);
+      window.removeEventListener("keydown", handleWorkActivity);
+      window.removeEventListener("input", handleWorkActivity);
+      window.removeEventListener("scroll", handleScroll);
+      window.removeEventListener("mousemove", handleMouseMove);
+    };
+  }, [resetSleepTimer, triggerWorking]);
+
+  const handleMascotLinkClick = (e: React.MouseEvent<HTMLAnchorElement>) => {
+    mascotClickCountRef.current += 1;
+    if (mascotClickTimerRef.current) clearTimeout(mascotClickTimerRef.current);
+
+    if (mascotClickCountRef.current >= 3) {
+      e.preventDefault();
+      e.stopPropagation();
+      mascotClickCountRef.current = 0;
+      setAppearance(generateMascotAppearance());
+      if (mascotState === "sleeping") {
+        wakeToIdle();
+      }
+      return;
+    }
+
+    mascotClickTimerRef.current = setTimeout(() => {
+      mascotClickCountRef.current = 0;
+    }, 650);
+
+    if (mascotState === "sleeping") {
+      e.preventDefault();
+      e.stopPropagation();
+      wakeToIdle();
+      return;
+    }
+    setMenuOpen(false);
+  };
 
   return (
     <>
@@ -35,20 +217,27 @@ export const Header = () => {
       <header className="fixed top-4 left-1/2 -translate-x-1/2 w-[92%] sm:w-[88%] md:w-[82%] max-w-2xl z-50">
         {/* Closed state: pill bar (always visible on desktop) */}
         <div
-          className={`justify-between items-center w-full rounded-full px-4 py-2.5 bg-[#141d18]/45 backdrop-blur-xl border border-emerald-500/20 shadow-[0_16px_40px_rgba(0,0,0,0.35)] ${
-            menuOpen ? "hidden md:flex" : "flex"
-          }`}
+          className={`justify-between items-center w-full rounded-full px-4 py-2.5 bg-[#141d18]/45 backdrop-blur-xl border border-emerald-500/20 shadow-[0_16px_40px_rgba(0,0,0,0.35)] ${menuOpen ? "hidden md:flex" : "flex"
+            }`}
         >
-          {/* Logo */}
+          {/* Mascot Logo */}
           <Link
             href="/"
             className="flex items-center"
-            onClick={() => setMenuOpen(false)}
+            onClick={handleMascotLinkClick}
+            aria-label={mascotState === "sleeping" ? "Wake mascot" : "Home"}
           >
-            <img
-              src={logo.src}
-              alt="Company Logo"
-              className="w-10 h-10 hover:scale-105 transition-transform duration-300"
+            <FuzzyMascot
+              shape={appearance.shape}
+              state={mascotState}
+              shading={appearance.shading}
+              hat={appearance.hat}
+              glasses={appearance.glasses}
+              furLength={appearance.furLength}
+              size={52}
+              trackPointer
+              spinOnClick
+              className="-my-1.5 hover:scale-105 transition-transform duration-300"
             />
           </Link>
 
@@ -100,8 +289,24 @@ export const Header = () => {
             >
               {/* Sheet top row: logo + plain close button */}
               <div className="flex justify-between items-center">
-                <Link href="/" className="flex items-center" onClick={() => setMenuOpen(false)}>
-                  <img src={logo.src} alt="Company Logo" className="w-10 h-10" />
+                <Link
+                  href="/"
+                  className="flex items-center"
+                  onClick={handleMascotLinkClick}
+                  aria-label={mascotState === "sleeping" ? "Wake mascot" : "Home"}
+                >
+                  <FuzzyMascot
+                    shape={appearance.shape}
+                    state={mascotState}
+                    shading={appearance.shading}
+                    hat={appearance.hat}
+                    glasses={appearance.glasses}
+                    furLength={appearance.furLength}
+                    size={52}
+                    trackPointer
+                    spinOnClick
+                    className="-my-1.5"
+                  />
                 </Link>
                 <button
                   onClick={() => setMenuOpen(false)}

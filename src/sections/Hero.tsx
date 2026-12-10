@@ -1,17 +1,39 @@
 "use client";
+import { useEffect, useRef, useState } from "react";
 import { DotLottiePlayer } from "@dotlottie/react-player";
+import { AnimatePresence, motion } from "framer-motion";
 import { FileText } from "lucide-react";
-import Image from "next/image";
 import ArrowDown from "@/assets/icons/arrow-down.svg";
-import handwave from "@/assets/images/hand_wave.png";
 import { Status, StatusIndicator } from "@/components/ui/shadcn-io/status";
 import memojiImage from "@/assets/images/memoji-computer.png";
 import { HoverBorderGradient } from "@/components/ui/hover-border-gradient";
 import grainimage from "@/assets/images/grain.jpg";
 import { TextAnimate } from "@/components/ui/text-animate";
 import { Highlighter } from "@/components/ui/highlighter";
+import { AvailabilityCard } from "@/components/ui/availability-card";
 
 export const HeroSection = () => {
+  const [availabilityOpen, setAvailabilityOpen] = useState(false);
+  const badgeRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!availabilityOpen) return;
+    const handleOutside = (e: PointerEvent) => {
+      if (badgeRef.current && !badgeRef.current.contains(e.target as Node)) {
+        setAvailabilityOpen(false);
+      }
+    };
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setAvailabilityOpen(false);
+    };
+    window.addEventListener("pointerdown", handleOutside);
+    window.addEventListener("keydown", handleKey);
+    return () => {
+      window.removeEventListener("pointerdown", handleOutside);
+      window.removeEventListener("keydown", handleKey);
+    };
+  }, [availabilityOpen]);
+
   return (
     <section className="relative w-full flex flex-col justify-center items-center text-center pt-32 pb-44 sm:pb-48 md:pb-56 text-white overflow-x-clip z-0 after:pointer-events-none">
 
@@ -23,7 +45,12 @@ export const HeroSection = () => {
 
       <div className="container flex flex-col items-center gap-8 max-w-3xl mx-auto">
         {/* Profile Image & Availability Badge */}
-        <div className="flex flex-col items-center">
+        <div
+          ref={badgeRef}
+          className="relative z-30 inline-flex flex-col items-center"
+          onMouseEnter={() => setAvailabilityOpen(true)}
+          onMouseLeave={() => setAvailabilityOpen(false)}
+        >
           {/* Uncomment if you want to show memoji */}
           {/* <Image
             src={memojiImage}
@@ -31,14 +58,46 @@ export const HeroSection = () => {
             className="w-20 h-20 md:w-40 md:h-40 drop-shadow-xl"
             priority
           /> */}
-          <Status
-            className="gap-3 rounded-full px-4 py-1 text-sm bg-lime-400/5 border border-white/20 text-white/80 backdrop-blur-md"
-            status="online"
-            variant="outline"
+          <button
+            type="button"
+            onClick={() => setAvailabilityOpen((prev) => !prev)}
+            aria-expanded={availabilityOpen}
+            className="cursor-pointer rounded-full outline-none focus-visible:ring-2 focus-visible:ring-[#BCEF6B]/70"
           >
-            <StatusIndicator />
-            <span>Available for opportunities</span>
-          </Status>
+            <Status
+              className="gap-3 rounded-full px-4 py-1 text-sm bg-lime-400/5 border border-white/20 text-white/80 backdrop-blur-md transition-colors duration-200 hover:border-emerald-400/40 hover:bg-lime-400/10"
+              status="online"
+              variant="outline"
+            >
+              <StatusIndicator />
+              <span>Available for opportunities</span>
+            </Status>
+          </button>
+
+          {/* <AnimatePresence>
+            {availabilityOpen && (
+              <motion.div
+                initial={{ opacity: 0, y: 8, scale: 0.96 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{ opacity: 0, y: 6, scale: 0.96 }}
+                transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+                className="absolute top-full left-0 w-full pt-3 z-50"
+              >
+                <AvailabilityCard
+                  name="Abhishek Jadhav"
+                  role="Frontend Engineer"
+                  avatar={{ src: memojiImage.src, alt: "Abhishek Jadhav" }}
+                  available
+                  statusLabel="Available"
+                  timeZone="Asia/Kolkata"
+                  hireHref="mailto:jadhavabhishek53366@gmail.com"
+                  email="jadhavabhishek53366@gmail.com"
+                  note="Open to roles & freelance"
+                  accent="#BCEF6B"
+                />
+              </motion.div>
+            )}
+          </AnimatePresence> */}
         </div>
 
         {/* Headline */}
