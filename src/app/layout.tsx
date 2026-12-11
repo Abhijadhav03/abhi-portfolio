@@ -11,6 +11,7 @@ const OnekoCat = dynamic(() => import("@/components/onekocat"), { ssr: false });
 const ClickEffects = dynamic(() => import("@/components/ClickEffects"), { ssr: false });
 const ClickSound = dynamic(() => import("@/components/ClickSound"), { ssr: false });
 const SmoothScroll = dynamic(() => import("@/components/SmoothScroll"), { ssr: false });
+const DitherTransition = dynamic(() => import("@/components/DitherTransition"), { ssr: false });
 
 const inter = Inter({ subsets: ["latin"], variable: "--font-sans" });
 const calistoga = Calistoga({ subsets: ["latin"], variable: "--font-serif", weight: "400" });
@@ -52,6 +53,7 @@ export default function RootLayout({
         )}
       >
         <SmoothScroll />
+        <DitherTransition />
         {children}
         <OnekoCat />
         <ClickEffects />
