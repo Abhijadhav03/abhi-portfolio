@@ -82,10 +82,13 @@ const logos = [
   },
 ];
 
+let hasShownPreloader = false;
+
 export default function Home() {
-  const [showPreloader, setShowPreloader] = useState(true);
+  const [showPreloader, setShowPreloader] = useState(() => !hasShownPreloader);
 
   const handleComplete = useCallback(() => {
+    hasShownPreloader = true;
     setShowPreloader(false);
   }, []);
 
