@@ -10,19 +10,26 @@ const VERTEX_SHADER = `
   }
 `;
 
-// Smooth concentric Bayer-dithered ripple: expands forward (0 -> 1) then reverses (1 -> 0)
+// Smooth concentric Bayer-dithered ripple: expands forward (0 -> 0.98) then reverses (0.98 -> 0)
 const FRAGMENT_SHADER = `
-  precision mediump float;
+  #ifdef GL_FRAGMENT_PRECISION_HIGH
+    precision highp float;
+  #else
+    precision mediump float;
+  #endif
 
   uniform vec2 u_resolution;
   uniform vec2 u_origin; // in framebuffer px (bottom-left origin)
   uniform float u_maxDist;
   uniform float u_time;
-  uniform float u_progress; // 0.0 -> 1.0 (forward) -> 0.0 (reverse)
+  uniform float u_progress; // 0.0 -> 0.98 (forward) -> 0.0 (reverse)
   uniform float u_pixelSize;
 
+  // Mobile-GPU-safe hash (avoids sin() precision artifacts on mediump GPUs)
   float hash(vec2 p) {
-    return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
+    vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+    p3 += dot(p3, p3.yzx + 33.33);
+    return fract((p3.x + p3.y) * p3.z);
   }
 
   float noise(vec2 p) {
@@ -47,21 +54,15 @@ const FRAGMENT_SHADER = `
     return v;
   }
 
-  // 8x8 Bayer threshold in [0, 1)
+  float bayer2(vec2 a) {
+    a = mod(floor(a), 2.0);
+    return fract(a.x * 0.5 + a.y * a.y * 0.75);
+  }
+
+  // 8x8 Bayer threshold in [0, 1) using pure float math (Android GPU safe)
   float bayer8(vec2 cell) {
-    int x = int(mod(cell.x, 8.0));
-    int y = int(mod(cell.y, 8.0));
-    float threshold = 0.0;
-    for (int bit = 0; bit < 3; bit++) {
-      int bx = x - 2 * (x / 2);
-      int by = y - 2 * (y / 2);
-      int xorBit = (bx != by) ? 1 : 0;
-      float scale = (bit == 0) ? 16.0 : (bit == 1) ? 4.0 : 1.0;
-      threshold += float(xorBit * 2 + bx) * scale;
-      x = x / 2;
-      y = y / 2;
-    }
-    return threshold / 64.0;
+    float b4 = bayer2(cell * 0.25) * 0.25 + bayer2(cell * 0.5);
+    return b4 * 0.25 + bayer2(cell);
   }
 
   float easeInOutSine(float t) {
@@ -149,7 +150,7 @@ export default function DitherTransition() {
     pendingHrefRef.current = href;
     navTriggeredRef.current = false;
     phaseRef.current = href === null ? "reverse" : "forward";
-    progressRef.current = href === null ? 1 : 0;
+    progressRef.current = href === null ? 0.98 : 0;
     setActive(true);
   };
 
@@ -181,8 +182,9 @@ export default function DitherTransition() {
       if (url.origin !== window.location.origin) return;
       if (url.pathname === window.location.pathname) return;
 
+      // Prevent Next.js Link from navigating immediately, but do NOT stopPropagation
+      // so mobile menu onClick handlers (setMenuOpen(false)) still fire properly.
       e.preventDefault();
-      e.stopPropagation();
 
       const nextHref = `${url.pathname}${url.search}${url.hash}`;
       router.prefetch(nextHref);
@@ -262,8 +264,11 @@ export default function DitherTransition() {
 
     const resize = () => {
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      canvas.width = Math.floor(window.innerWidth * dpr);
-      canvas.height = Math.floor(window.innerHeight * dpr);
+      const rect = canvas.getBoundingClientRect();
+      const w = rect.width || window.innerWidth;
+      const h = rect.height || window.innerHeight;
+      canvas.width = Math.max(1, Math.floor(w * dpr));
+      canvas.height = Math.max(1, Math.floor(h * dpr));
       gl.viewport(0, 0, canvas.width, canvas.height);
     };
     resize();
@@ -297,8 +302,9 @@ export default function DitherTransition() {
       }
 
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const cssH = canvas.height / dpr;
       const ox = originCssRef.current.x * dpr;
-      const oy = (window.innerHeight - originCssRef.current.y) * dpr;
+      const oy = (cssH - originCssRef.current.y) * dpr;
       const maxDist = Math.hypot(
         Math.max(ox, canvas.width - ox),
         Math.max(oy, canvas.height - oy)
@@ -335,7 +341,7 @@ export default function DitherTransition() {
     <canvas
       ref={canvasRef}
       aria-hidden="true"
-      className="fixed inset-0 w-screen h-screen pointer-events-none z-[99999]"
+      className="fixed inset-0 w-full h-full pointer-events-none z-[99999]"
     />
   );
 }
